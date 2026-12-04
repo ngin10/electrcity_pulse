@@ -25,6 +25,12 @@ class Settings:
     chunk_days: int
     poll_interval_seconds: int
     log_level: str
+    status_path: str
+    alert_state_path: str
+    alert_webhook_url: str | None
+    freshness_max_age_minutes: int
+    max_minutes_since_success: int
+    alert_repeat_hours: float
 
 
 def load_settings():
@@ -51,4 +57,13 @@ def load_settings():
         # Pause between passes when running without --once (30 minutes, Elexon's update rhythm)
         poll_interval_seconds=int(_env('POLL_INTERVAL_SECONDS', 1800)),
         log_level=_env('LOG_LEVEL', 'INFO'),
+        # Freshness monitoring (freshness.py): what the producer last published, and the alerts already sent
+        status_path=_env('STATUS_PATH', 'state/status.json'),
+        alert_state_path=_env('ALERT_STATE_PATH', 'state/alert_state.json'),
+        alert_webhook_url=_env('ALERT_WEBHOOK_URL'),
+        # Half-hour period + Elexon's publishing lag + one 30-minute poll gap, with margin
+        freshness_max_age_minutes=int(_env('FRESHNESS_MAX_AGE_MINUTES', 90)),
+        # Two missed polls plus margin
+        max_minutes_since_success=int(_env('MAX_MINUTES_SINCE_SUCCESS', 75)),
+        alert_repeat_hours=float(_env('ALERT_REPEAT_HOURS', 4)),
     )
