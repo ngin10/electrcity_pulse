@@ -38,7 +38,9 @@ pulse.ml.monitoring             accuracy, drift and freshness checks, graded ok 
 notebooks/train_day_ahead.py    monthly: refit the champion's specification, gate it, register @challenger
 notebooks/promote_model.py      by hand: @challenger -> @champion (old one kept as @previous_champion), or roll back
 
-notebooks/pipeline_health.py    fails the daily job on missing files, rejections, gaps
+notebooks/pipeline_health.py    fails the daily job on missing files, rejections, gaps, stale sources (emails the owner)
+                                and logs each source's freshness to gold.source_freshness
+setup/02_governance.sql         classification tags, access tiers, lineage, usage and freshness reports
 ```
 
 ## Reading order
@@ -51,13 +53,13 @@ notebooks/pipeline_health.py    fails the daily job on missing files, rejections
 | 4 | [src/pulse/sources.py](src/pulse/sources.py) | The 15 sources: schemas, fields, rules, keys (the grain) and sequences (which version wins) |
 | 5 | [src/pipelines/silver.py](src/pipelines/silver.py) | How each source becomes views, a rejected flow and AUTO CDC tables |
 | 6 | [src/pulse/gold.py](src/pulse/gold.py) | Shares, completeness, and how every feature avoids looking past the cutoff |
-| 7 | [src/pipelines/gold.py](src/pipelines/gold.py) | The gold materialized views |
+| 7 | [src/pipelines/gold.py](src/pipelines/gold.py) | The gold materialized views; every column's description is in [src/pulse/catalog_docs.py](src/pulse/catalog_docs.py) |
 | 8 | [src/pulse/feature_store.py](src/pulse/feature_store.py) | The 131 day-ahead features and their leakage rules (`availability`) |
 | 9 | [src/notebooks/feature_store.py](src/notebooks/feature_store.py) | How the feature store is versioned: change-only writes, catalogue, retention |
 | 10 | [src/notebooks/score_day_ahead.py](src/notebooks/score_day_ahead.py) | Which days are scored, the weather flag, the exact explanation, the checked writes |
 | 11 | [src/pulse/monitoring.py](src/pulse/monitoring.py) | The monitoring statistics and thresholds: Kupiec, PSI and KS with block-bootstrap limits, seasonal reference |
 | 12 | [src/notebooks/monitor_day_ahead.py](src/notebooks/monitor_day_ahead.py) | How the checks are fed and written to `ml.monitoring` |
-| 13 | [src/notebooks/pipeline_health.py](src/notebooks/pipeline_health.py) | What fails the daily job |
+| 13 | [src/notebooks/pipeline_health.py](src/notebooks/pipeline_health.py) | What fails the daily job; the freshness SLAs are in [src/pulse/data_freshness.py](src/pulse/data_freshness.py) |
 | 14 | [tools/sync_landing.py](tools/sync_landing.py) | Free Edition only: copying new landing files into the volume, never overwriting |
 | 15 | [tests/](tests/) | Each rule shown on a real response; the gold leakage rules on small tables |
 

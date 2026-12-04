@@ -6,7 +6,10 @@
 # MAGIC so the job turns red and notifies you:
 # MAGIC - **bronze**: landing files not loaded, rows that didn't fit the schema, no new data for 2+ days;
 # MAGIC - **silver**: rows rejected from the last 2 landing days, or recent days with missing periods;
-# MAGIC - **gold**: no trainable feature row for a recent day.
+# MAGIC - **gold**: no trainable feature row for a recent day;
+# MAGIC - **freshness**: a source's newest data older than its SLA (`pulse/data_freshness.py`). Every result is also
+# MAGIC   appended to `gold.source_freshness`, so freshness can be reported over time;
+# MAGIC - **documentation**: gold columns without a Unity Catalog comment (reported, never fails the job).
 
 # COMMAND ----------
 
@@ -18,6 +21,7 @@ sys.path.append(os.path.abspath('..'))  # src/, for the shared settings
 
 from pyspark.sql import functions as F
 
+from pulse.data_freshness import FRESHNESS, describe_breach, grade
 from pulse.settings import BRONZE_TABLES, CATALOG_DEFAULT, landing_volume, schema
 
 # Job parameters (set by resources/job.yml); the defaults suit a run by hand on Free Edition
@@ -109,6 +113,58 @@ summary = features.agg(F.max(F.when(F.col('is_trainable'), F.col('target_date'))
 display(spark.createDataFrame([summary.asDict()]))  # noqa: F821
 if summary.last_trainable_date is None or (date.today() - summary.last_trainable_date).days > 3:
     problems.append(f'gold.features_day_ahead: last trainable day is {summary.last_trainable_date}')
+
+# COMMAND ----------
+
+# MAGIC %md ## Freshness: each source's newest data against its SLA
+
+# COMMAND ----------
+
+freshness_rows = []
+for sla in FRESHNESS:
+    # The age is computed in Spark, against the same clock as the timestamps, whatever the driver's time zone
+    newest = F.max(F.expr(sla.timestamp_sql))
+    row = (spark.table(f'{SILVER}.{sla.table}').where(sla.where_sql)
+           .agg(newest.alias('newest'),
+                ((F.unix_timestamp(F.current_timestamp()) - F.unix_timestamp(newest)) / 3600).alias('age_hours'),
+                F.current_timestamp().alias('checked_at'))
+           .first())
+    age_hours = None if row.age_hours is None else round(row.age_hours, 2)
+    status = grade(age_hours, sla)
+    freshness_rows.append((row.checked_at, sla.table, row.newest, age_hours, float(sla.max_age_hours), status, sla.why))
+    if status != 'ok':
+        problems.append(describe_breach(sla, row.newest, age_hours))
+
+freshness = spark.createDataFrame(
+    freshness_rows, 'checked_at TIMESTAMP, source_table STRING, newest_data_at TIMESTAMP, age_hours DOUBLE, '
+                    'max_age_hours DOUBLE, status STRING, sla_reason STRING')
+display(freshness.orderBy(F.desc('age_hours')))
+
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {GOLD}.source_freshness (
+  checked_at TIMESTAMP NOT NULL COMMENT 'When the daily health check measured it, UTC',
+  source_table STRING NOT NULL COMMENT 'The silver table measured',
+  newest_data_at TIMESTAMP COMMENT 'Newest data time in the table (period start or publish time), UTC. NULL: no rows',
+  age_hours DOUBLE COMMENT 'checked_at - newest_data_at, hours',
+  max_age_hours DOUBLE COMMENT 'The SLA: the oldest the newest data may be, hours',
+  status STRING NOT NULL COMMENT 'ok, stale or no_data',
+  sla_reason STRING COMMENT 'Why the limit is what it is: the source publishing rhythm'
+) COMMENT 'Append-only: one row per source per daily health check. The share of ok rows is the freshness SLA attainment.'""")
+freshness.write.mode('append').saveAsTable(f'{GOLD}.source_freshness')
+
+# COMMAND ----------
+
+# MAGIC %md ## Documentation: gold columns without a comment
+# MAGIC Comments come from `pulse/catalog_docs.py`. CI already fails on an undocumented gold column; this confirms the
+# MAGIC comments reached Unity Catalog. Reported only, never fails the job.
+
+# COMMAND ----------
+
+undocumented = spark.sql(f"""
+    SELECT table_name, column_name FROM {CATALOG}.information_schema.columns
+    WHERE table_schema = 'gold' AND (comment IS NULL OR trim(comment) = '')
+    ORDER BY table_name, ordinal_position""")
+display(undocumented)
+print(f'{undocumented.count()} gold columns without a comment')
 
 # COMMAND ----------
 
