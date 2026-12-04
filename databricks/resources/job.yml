@@ -9,6 +9,11 @@ resources:
         quartz_cron_expression: "0 0 7 * * ?"
         timezone_id: Europe/London
       max_concurrent_runs: 1
+      # The health task fails the run on a breach (stale source, rejections, gaps): that failure is the alert.
+      # It goes to whoever deployed the bundle; add a Slack or Teams destination with webhook_notifications
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
       tasks:
         - task_key: bronze
           pipeline_task:
