@@ -92,6 +92,9 @@ flowchart LR
 |---|---|---|
 | **Ingestion** | Every record and revision landed raw and append-only; at-least-once delivery, compaction-safe keys | `main.py`, `consumer/`, `batch_ingest/` |
 | **Data quality** | Explicit per-source contracts; hard rules reject to a quarantine table, soft rules warn; completeness per day | [`quality.py`](databricks/src/pulse/quality.py), [`sources.py`](databricks/src/pulse/sources.py) |
+| **Freshness and alerts** | A freshness SLA per source on both sides. The producer checks after every 30-minute poll and alerts a webhook if Elexon data is over 90 minutes old, saying whether Elexon or Pulse is late. The daily health task fails the job, which emails the owner, when any silver source is past its SLA, and logs every result to `gold.source_freshness` | [`freshness.py`](freshness.py), [`pulse/data_freshness.py`](databricks/src/pulse/data_freshness.py), [`notebooks/pipeline_health.py`](databricks/src/notebooks/pipeline_health.py) |
+| **Incidents** | Written up as detect, diagnose, fix, prevent | [`docs/incidents/`](docs/incidents/) |
+| **Metadata and governance** | Every gold column described in Unity Catalog (CI fails on an undocumented one), lineage and usage from system tables, classification tags, three access tiers, a retention rule per layer | [`pulse/catalog_docs.py`](databricks/src/pulse/catalog_docs.py), [`setup/02_governance.sql`](databricks/src/setup/02_governance.sql), [governance](docs/data_governance.md) |
 | **Features** | 131 features, each using only data published by 18:00 UTC the day before (a leakage rule per source) | [`pulse/feature_store.py`](databricks/src/pulse/feature_store.py) |
 | **Data versioning** | The feature store is a Delta table with a year of time travel: change-only writes, a hash per row, the feature-set version and Git commit on every row | [`notebooks/feature_store.py`](databricks/src/notebooks/feature_store.py) |
 | **Experiments** | Linear, tree and ensemble suites; monthly walk-forward refits; every parameter, metric, chart and model in MLflow | [`eda/train_*.py`](eda/), [`eda/experiment.py`](eda/experiment.py) |
@@ -130,7 +133,8 @@ flowchart LR
 1. The [model card](docs/model_card.md), then the [validation report](docs/model_validation_report.md).
 2. [`databricks/README.md`](databricks/README.md): the lakehouse, feature store, scoring and monitoring.
 3. [`.github/workflows/ci.yml`](.github/workflows/ci.yml): what every push has to pass.
-4. The sections below: ingestion, from the APIs to the landing zone.
+4. [Data governance](docs/data_governance.md) and the [incident write-up](docs/incidents/2026-11-09-silver-rules-misjudged-valid-readings.md).
+5. The sections below: ingestion, from the APIs to the landing zone.
 
 ## Ingestion
 
@@ -300,7 +304,7 @@ ranges, checkpoints that only advance after a window is stored).
 | Job | What it checks |
 |---|---|
 | Lint | Ruff (pyflakes, pycodestyle, bugbear; settings in `pyproject.toml`); the workflow and Dependabot files against GitHub's schemas |
-| Unit tests | `tests/`: ingestion, consumer, feature store |
+| Unit tests | `tests/`: ingestion, consumer, freshness alerts, feature store |
 | Spark tests | `databricks/tests/`: bronze, silver and gold on a local PySpark with Java 17 |
 | Model tests | `eda/tests/`: every linear and tree model, the ensemble, the champion's interval, and an MLflow save-and-load round trip, on the pinned versions the models were pickled with |
 | Coverage | Unit and Spark coverage combined; fails below a floor that only goes up |
