@@ -58,6 +58,21 @@ the [model card](docs/model_card.md) warns about.
 | ![Scoring job run graph](docs/images/scoring-job.png) | ![Unity Catalog model with @champion and @challenger](docs/images/model-registry.png) | ![MLflow retraining run with gate metrics](docs/images/retraining-run.png) |
 -->
 
+## Risk models and validation
+
+The same data feeds four further analyses, each built and validated the way a bank's risk and validation teams
+would.
+
+| Analysis | Technique | Headline result | Report |
+|---|---|---|---|
+| **Classical benchmarks** | SARIMA and SARIMAX (orders by AIC), two-day-ahead walk-forward, Diebold–Mariano tests | SARIMA on the share alone: MAE 10.97. Adding the day-ahead forecasts: 4.87. The champion: 3.30 (p < 0.001). The skill is in the forecasts, not the series' own dynamics. | [Validation report §5.2](docs/model_validation_report.md#52-benchmarks) |
+| **Weather regimes** | k-means (k by silhouette, cross-checked by GMM BIC) on day-ahead inputs | Windy, cold days: MAE 3.65 and interval coverage 72%, against 2.94 and 79% on cold days with moderate wind and high demand. That argues for intervals calibrated per regime. | [Validation report §5.5](docs/model_validation_report.md#55-performance-by-weather-regime) |
+| **Low-renewable scorecard** | Weight of evidence and information value → logit GLM → points (PDO) → grades; validated like a PD model | Out-of-time Gini 0.93 and stable. Calibration fails (Hosmer–Lemeshow, binomial and Jeffreys tests). An apparent shift (PSI 0.34) is traced to missing development data. | [Scorecard validation report](docs/scorecard_validation_report.md) |
+| **Gas market risk** | 1-day 99% VaR and 97.5% ES by historical simulation, normal (rolling and EWMA) and filtered historical simulation (Monte Carlo); 10-day Monte Carlo paths | Backtested over 2022–26: only FHS passes Kupiec, Christoffersen and the Basel traffic light. Every method's ES is too small. | [Market-risk report](docs/market_risk_report.md) |
+
+How these map onto credit-risk modelling (PD, LGD, EAD, expected loss, IRB capital, RAROC, IFRS 9, and what a validator
+checks) is set out in the [credit-risk primer](docs/credit_risk_primer.md).
+
 ## Architecture
 
 ```mermaid
