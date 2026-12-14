@@ -87,14 +87,22 @@ From January 2025, each month is predicted by models fitted only on earlier days
 
 | Model | Walk-forward MAE | Champion's gain | Diebold–Mariano p |
 |---|---|---|---|
-| Training mean | 11.66 | 8.36 | < 0.001 |
+| Same weekday a week earlier | 14.95 | 11.65 | < 0.001 |
 | Share two days earlier | 12.75 | 9.45 | < 0.001 |
+| Training mean | 11.66 | 8.36 | < 0.001 |
+| SARIMA(1,0,2)(1,0,1)₇ on the share alone | 10.97 | 7.67 | < 0.001 |
+| SARIMAX: the same, plus the day-ahead wind+solar and demand forecasts | 4.87 | 1.57 | < 0.001 |
 | Baseline: OLS on the 8 gold features | 4.47 | 1.17 | < 0.001 |
 | Best linear: Bayesian ridge | 3.59 | 0.28 | < 0.001 |
 | Best tree: LightGBM | 3.51 | 0.21 | 0.003 |
 | **Champion** | **3.30** | – | – |
 
 The champion beats the best linear model on 56% of days and the best tree model on 55%.
+
+**Classical time-series benchmarks** ([`eda/train_timeseries.py`](../eda/train_timeseries.py)). They use the same 674 days and the same information as the champion: each day is forecast two steps ahead, with the share known only through D−2, which a unit test enforces. Orders were chosen by AIC on 2023–24 only, and parameters refitted monthly. The share is stationary (ADF p < 0.001; KPSS doesn't reject).
+- **The share's own history barely helps two days ahead.** SARIMA improves on persistence by only 1.8 points, which is expected when the lag-2 autocorrelation is 0.28.
+- **The skill comes from the day-ahead forecasts.** Adding two of them as regressors halves SARIMAX's error.
+- **SARIMAX still loses** to the plain OLS baseline (4.87 against 4.47, DM p = 0.001), and to the champion by a third. The champion's advantage comes from using many more forecast inputs, non-linearly. Its time-series dynamics are already covered by lagged features.
 
 ### 5.3 Stability
 
@@ -125,6 +133,23 @@ The champion beats the best linear model on 56% of days and the best tree model 
 | **Over 65%** | 51 | **4.20** | **+3.14** |
 
 The model is pulled towards the middle: it over-predicts calm days and under-predicts very windy ones. Of the 41 days with errors above 8 points, 68% were under-predictions.
+
+### 5.5 Performance by weather regime
+
+The day-ahead conditions were clustered into regimes ([`eda/regimes.py`](../eda/regimes.py)), using only inputs known at the cutoff: the wind+solar and demand forecasts, and forecast wind speed, temperature and radiation. So each day's regime is known the evening before.
+- **Method:** k-means, fitted on 2023–24 and applied to the walk-forward days.
+- **Number of regimes:** k = 3, by silhouette. The structure is weak (silhouette 0.34, against 0.34 for k = 2), and a Gaussian mixture's BIC prefers 2, so treat the regimes as a coarse summary, not natural types.
+
+| Regime (centre) | Days | MAE (95% CI) | Bias | 80% coverage |
+|---|---|---|---|---|
+| Windy, cold (wind 45 km/h, wind+solar forecast 18.6 GW) | 185 | **3.65** (3.16–4.02) | −0.52 | **71.8%** |
+| Moderate wind, warm, sunny, low demand | 306 | 3.31 (3.02–3.66) | +0.73 | 79.1% |
+| Moderate wind, cold, high demand | 183 | 2.94 (2.74–3.32) | −0.50 | 78.7% |
+
+![Champion error by regime](images/analysis/mae_by_regime.png)
+
+- **Windy regime:** it has the largest error, and its interval **under-covers (72% against 80%)**. This is the regime-level view of the "very windy days are under-predicted" limitation.
+- **Recommendation:** calibrate the interval separately per regime (Mondrian conformal), so that windy days get a wider interval that is known in advance.
 
 ## 6. Uncertainty: the 80% interval
 
